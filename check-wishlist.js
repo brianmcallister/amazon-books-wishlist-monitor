@@ -35,6 +35,15 @@ function resolveUrl(href) {
   return href.startsWith('http') ? href : new URL(href, 'https://www.amazon.com').toString();
 }
 
+function parseAuthor(bylineText) {
+  if (!bylineText) return null;
+  return bylineText
+    .trim()
+    .replace(/^by /, '')
+    .replace(/\s*\([^)]*\)$/, '')
+    .trim();
+}
+
 function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -200,52 +209,56 @@ async function sendEmail({ matches, totalScanned }) {
   });
 }
 
-(async () => {
-  const items = await scrapeWishlist(WISHLIST_URL);
-  console.log(`Scanned ${items.length} items.`);
+if (require.main === module) {
+  (async () => {
+    const items = await scrapeWishlist(WISHLIST_URL);
+    console.log(`Scanned ${items.length} items.`);
 
-  items.forEach((i) => {
-    console.log(`  - "${i.title.slice(0, 70)}" raw="${i.priceText}" parsed=${i.price}`);
+    items.forEach((i) => {
+      console.log(`  - "${i.title.slice(0, 70)}" raw="${i.priceText}" parsed=${i.price}`);
+    });
+
+    const priced = items.filter((i) => i.price !== null).sort((a, b) => a.price - b.price);
+    const skipped = items.length - priced.length;
+    if (skipped > 0) {
+      console.log(`${skipped} item(s) had no parseable price and were excluded.`);
+    }
+
+    const matches = priced.filter((i) => i.price < PRICE_THRESHOLD);
+
+    const notifiedState = loadNotifiedState(NOTIFIED_STATE_PATH);
+    const now = new Date();
+    const { freshMatches, suppressedMatches } = partitionMatches(matches, notifiedState, now);
+
+    console.log(
+      formatSuppressionSummary({
+        totalMatches: matches.length,
+        suppressedCount: suppressedMatches.length,
+        freshCount: freshMatches.length,
+        threshold: PRICE_THRESHOLD,
+      })
+    );
+
+    if (isDryRun(process.env) && freshMatches.length > 0) {
+      console.log(formatDryRunMessage(freshMatches.length));
+      return;
+    }
+
+    if (freshMatches.length === 0) {
+      console.log('No email sent (all matches already notified recently).');
+      return;
+    }
+
+    await sendEmail({ matches: freshMatches, totalScanned: items.length });
+    console.log('Email sent.');
+
+    const updatedState = buildUpdatedState(notifiedState, freshMatches, now);
+    const prunedState = pruneState(updatedState, now);
+    saveNotifiedState(NOTIFIED_STATE_PATH, prunedState);
+  })().catch((err) => {
+    console.error(err);
+    process.exit(1);
   });
+}
 
-  const priced = items.filter((i) => i.price !== null).sort((a, b) => a.price - b.price);
-  const skipped = items.length - priced.length;
-  if (skipped > 0) {
-    console.log(`${skipped} item(s) had no parseable price and were excluded.`);
-  }
-
-  const matches = priced.filter((i) => i.price < PRICE_THRESHOLD);
-
-  const notifiedState = loadNotifiedState(NOTIFIED_STATE_PATH);
-  const now = new Date();
-  const { freshMatches, suppressedMatches } = partitionMatches(matches, notifiedState, now);
-
-  console.log(
-    formatSuppressionSummary({
-      totalMatches: matches.length,
-      suppressedCount: suppressedMatches.length,
-      freshCount: freshMatches.length,
-      threshold: PRICE_THRESHOLD,
-    })
-  );
-
-  if (isDryRun(process.env) && freshMatches.length > 0) {
-    console.log(formatDryRunMessage(freshMatches.length));
-    return;
-  }
-
-  if (freshMatches.length === 0) {
-    console.log('No email sent (all matches already notified recently).');
-    return;
-  }
-
-  await sendEmail({ matches: freshMatches, totalScanned: items.length });
-  console.log('Email sent.');
-
-  const updatedState = buildUpdatedState(notifiedState, freshMatches, now);
-  const prunedState = pruneState(updatedState, now);
-  saveNotifiedState(NOTIFIED_STATE_PATH, prunedState);
-})().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+module.exports = { parseAuthor };
