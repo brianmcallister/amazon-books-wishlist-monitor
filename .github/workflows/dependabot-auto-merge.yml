@@ -1,0 +1,46 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub's auto-merge for Dependabot pull requests that contain only
+# patch and minor updates, security fixes included. GitHub then merges them
+# once the required `test` check passes. Anything else waits for a human:
+# major updates, and updates whose size can't be determined, such as a
+# dependency being removed.
+
+on:
+  pull_request:
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      # Fails if the newest commit isn't a verified one from Dependabot.
+      - id: metadata
+        uses: dependabot/fetch-metadata@v3
+
+      # Checks every dependency rather than the action's `update-type` output,
+      # which reports only the largest known size in a group and so hides
+      # members whose size is unknown. Runs even if the step above failed, so
+      # that auto-merge is turned back off when a pull request stops qualifying.
+      - name: Turn auto-merge on or off
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          if jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<< "$UPDATES"; then
+            gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
+          elif [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+            gh pr merge "$PR_URL" --disable-auto
+          else
+            echo "Not only patch and minor updates. Leaving this one for a human."
+          fi
