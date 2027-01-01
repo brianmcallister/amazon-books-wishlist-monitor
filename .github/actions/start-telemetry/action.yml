@@ -1,0 +1,46 @@
+name: Start telemetry
+description: >
+  Starts a local receiver for Claude Code's telemetry and turns telemetry on
+  for the rest of the job. Run it just before the claude-code-action step.
+  Call it with continue-on-error: telemetry is never worth failing a stage.
+
+inputs:
+  issue:
+    description: Issue number the pipeline is working
+    required: true
+  stage:
+    description: Stage name as it should appear in the report
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ISSUE: ${{ inputs.issue }}
+        STAGE: ${{ inputs.stage }}
+      run: |
+        nohup node scripts/otlp-receiver.js "$RUNNER_TEMP/telemetry/telemetry.jsonl" \
+          > "$RUNNER_TEMP/otlp-receiver.log" 2>&1 < /dev/null &
+        curl --silent --fail --output /dev/null --noproxy 127.0.0.1 \
+          --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:4318/
+
+        # Written only once the receiver answers, so a failure above leaves
+        # telemetry off instead of pointing Claude Code at nothing.
+        # OTEL_LOG_TOOL_DETAILS stays unset on purpose: it would put shell
+        # commands in artifacts, and this repo's artifacts are public.
+        attributes=$(node -p '
+          Object.entries({
+            "pr.issue": process.env.ISSUE,
+            "pr.run": process.env.GITHUB_RUN_ID,
+            "pr.stage": process.env.STAGE,
+          }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join(",")
+        ')
+        {
+          echo "CLAUDE_CODE_ENABLE_TELEMETRY=1"
+          echo "OTEL_LOGS_EXPORTER=otlp"
+          echo "OTEL_LOGS_EXPORT_INTERVAL=1000"
+          echo "OTEL_EXPORTER_OTLP_PROTOCOL=http/json"
+          echo "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318"
+          echo "OTEL_RESOURCE_ATTRIBUTES=$attributes"
+        } >> "$GITHUB_ENV"

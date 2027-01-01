@@ -87,6 +87,13 @@ jobs:
           fi
           git push origin "$BRANCH"
 
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Analyzer
+
       - id: run-claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -127,6 +134,16 @@ jobs:
             --max-turns 40
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"classification":{"type":"string","enum":["pure-logic","scraping-touching"]},"fully_specified":{"type":"boolean"},"summary":{"type":"string"}},"required":["classification","fully_specified","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-analyzer
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -183,6 +200,13 @@ jobs:
           ref: ${{ needs.analyzer.outputs.branch }}
           fetch-depth: 0
 
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Planner
+
       - id: run-claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -221,6 +245,16 @@ jobs:
             --max-turns 60
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"index":{"type":"integer"},"total":{"type":"integer"},"description":{"type":"string"}},"required":["index","total","description"]}},"summary":{"type":"string"}},"required":["tasks","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-planner
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -269,6 +303,13 @@ jobs:
           ref: ${{ needs.analyzer.outputs.branch }}
           fetch-depth: 0
 
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Plan Validator
+
       - id: run-claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -292,6 +333,16 @@ jobs:
             --max-turns 40
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"approved":{"type":"boolean"},"summary":{"type":"string"}},"required":["approved","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-plan-validator
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -358,6 +409,13 @@ jobs:
         id: before
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Implementer (${{ matrix.task.index }}/${{ matrix.task.total }})
+
       - id: run-claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -398,6 +456,16 @@ jobs:
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
 
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-implementer-${{ matrix.task.index }}
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
+
       - name: Log stage cost and change stats
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -431,6 +499,13 @@ jobs:
           ref: ${{ needs.analyzer.outputs.branch }}
           fetch-depth: 0
 
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Tester
+
       - id: run-claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -455,6 +530,16 @@ jobs:
             --max-turns 60
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"live_check_warranted":{"type":"boolean"},"summary":{"type":"string"}},"required":["live_check_warranted","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-tester
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -482,6 +567,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: read # earlier runs' telemetry artifacts
       issues: write
       id-token: write
     steps:
@@ -489,6 +575,13 @@ jobs:
         with:
           ref: ${{ needs.analyzer.outputs.branch }}
           fetch-depth: 0
+
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Deployer
 
       - id: run-claude
         uses: anthropics/claude-code-action@v1
@@ -518,6 +611,16 @@ jobs:
             --max-turns 60
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["opened","updated","kept","discarded"]},"pr_number":{"type":"integer"},"summary":{"type":"string"}},"required":["outcome","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-deployer
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -561,6 +664,18 @@ jobs:
           else
             echo "No open PR found for branch ${{ needs.analyzer.outputs.branch }} -- Deployer likely chose keep/discard. Skipping PR Risk Analyzer and cost report."
           fi
+
+      # Alongside the Run Cost section for now, so the two totals can be
+      # compared before Run Cost is removed. See docs/AGENT_HARNESS.md.
+      - name: Add the telemetry report to the PR
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/report-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          branch: ${{ needs.analyzer.outputs.branch }}
+          own-artifact: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-deployer
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log stage outcome
         env:
@@ -667,6 +782,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: read # earlier runs' telemetry artifacts
       issues: write
       id-token: write
     steps:
@@ -674,6 +790,13 @@ jobs:
         with:
           ref: ${{ needs.analyzer.outputs.branch }}
           fetch-depth: 0
+
+      - name: Start telemetry
+        continue-on-error: true
+        uses: ./.github/actions/start-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          stage: Deployer (after live check)
 
       - id: run-claude
         uses: anthropics/claude-code-action@v1
@@ -704,6 +827,16 @@ jobs:
             --max-turns 60
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["opened","updated","kept","discarded"]},"pr_number":{"type":"integer"},"summary":{"type":"string"}},"required":["outcome","summary"]}'
+
+      - name: Save telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-deployer-after-live-check
+          path: ${{ runner.temp }}/telemetry/telemetry.jsonl
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Extract structured output
         id: extract
@@ -745,6 +878,18 @@ jobs:
           else
             echo "No open PR found for branch ${{ needs.analyzer.outputs.branch }} -- Deployer likely chose keep/discard. Skipping PR Risk Analyzer and cost report."
           fi
+
+      # Alongside the Run Cost section for now, so the two totals can be
+      # compared before Run Cost is removed. See docs/AGENT_HARNESS.md.
+      - name: Add the telemetry report to the PR
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/report-telemetry
+        with:
+          issue: ${{ inputs.issue_number }}
+          branch: ${{ needs.analyzer.outputs.branch }}
+          own-artifact: telemetry-issue-${{ inputs.issue_number }}-${{ github.run_id }}-${{ github.run_attempt }}-deployer-after-live-check
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log stage outcome
         env:
