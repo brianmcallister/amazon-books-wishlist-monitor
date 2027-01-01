@@ -21,7 +21,8 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      # Fails if the newest commit isn't a verified one from Dependabot.
+      # Fails if the first commit isn't a verified one from Dependabot. It
+      # doesn't look at later commits, hence the COMMITS check below.
       - id: metadata
         uses: dependabot/fetch-metadata@v3
 
@@ -35,12 +36,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMITS: ${{ github.event.pull_request.commits }}
           UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         run: |
-          if jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<< "$UPDATES"; then
+          if [ "$COMMITS" = 1 ] && jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<< "$UPDATES"; then
             gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
           elif [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
             gh pr merge "$PR_URL" --disable-auto
           else
-            echo "Not only patch and minor updates. Leaving this one for a human."
+            echo "Not purely patch and minor updates from Dependabot. Leaving this one for a human."
           fi
