@@ -1,0 +1,7 @@
+{
+  "heading": "Run telemetry",
+  "billing": {
+    "executionType": "GitHub Actions",
+    "billedTo": "Anthropic API key"
+  }
+}
