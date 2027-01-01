@@ -14,6 +14,7 @@ const {
   isDryRun,
   formatDryRunMessage,
 } = require('./notification-state');
+const { buildEmailHtml } = require('./email-html');
 
 const DEFAULT_WISHLIST_URL =
   'https://www.amazon.com/hz/wishlist/ls/9NVXER5P409J?type=wishlist&filter=unpurchased&sort=price-asc&viewType=list';
@@ -74,10 +75,6 @@ function mergeItems(itemMap, found) {
     itemMap.set(item.id, merged);
   }
   return itemMap;
-}
-
-function escapeHtml(str) {
-  return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // Amazon virtualizes the wishlist: items scrolled out of view can have their price
@@ -226,10 +223,7 @@ async function sendEmail({ matches, totalScanned }) {
   const textLines = matches.map((m) => `- ${m.title} -- $${m.price.toFixed(2)}\n  ${m.url}`).join('\n\n');
   const text = `${matches.length} book(s) on your wishlist are under $${PRICE_THRESHOLD}:\n\n${textLines}\n\nScanned ${totalScanned} items from ${WISHLIST_URL}`;
 
-  const htmlItems = matches
-    .map((m) => `<li><a href="${m.url}">${escapeHtml(m.title)}</a> &mdash; $${m.price.toFixed(2)}</li>`)
-    .join('');
-  const html = `<p>${matches.length} book(s) on your wishlist are under $${PRICE_THRESHOLD}:</p><ul>${htmlItems}</ul><p style="color:#888;font-size:12px">Scanned ${totalScanned} items from <a href="${WISHLIST_URL}">your wishlist</a>.</p>`;
+  const html = buildEmailHtml({ matches, totalScanned, wishlistUrl: WISHLIST_URL, priceThreshold: PRICE_THRESHOLD });
 
   await transporter.sendMail({
     from,
