@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="docs/assets/logo.svg" alt="Logo: a book shaped like a price tag, with a heart on the cover" width="160">
-</p>
-
-# amazon-books-wishlist-monitor
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lockup-dark.svg">
+    <img src="docs/assets/lockup-light.svg" alt="Amazon Books Wishlist Monitor" width="560">
+  </picture>
+</h1>
 
 Checks a public Amazon wish list daily for books under a price threshold and
 emails a digest. Read-only detection only — it does not purchase anything.
