@@ -35,6 +35,13 @@ function resolveUrl(href) {
   return href.startsWith('http') ? href : new URL(href, 'https://www.amazon.com').toString();
 }
 
+function resolveImageUrl(rawSrc) {
+  if (!rawSrc) return null;
+  if (!rawSrc.startsWith('https://')) return null;
+  if (rawSrc.includes('/images/G/01/wishlist/placeholder')) return null;
+  return rawSrc;
+}
+
 function parseAuthor(bylineText) {
   if (!bylineText) return null;
   return bylineText
@@ -261,4 +268,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAuthor };
+module.exports = { parseAuthor, resolveImageUrl };
