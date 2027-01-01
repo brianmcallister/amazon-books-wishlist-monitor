@@ -51,6 +51,31 @@ function parseAuthor(bylineText) {
     .trim();
 }
 
+function mergeItems(itemMap, found) {
+  for (const item of found) {
+    const existing = itemMap.get(item.id);
+    if (!existing) {
+      itemMap.set(item.id, item);
+      continue;
+    }
+    const merged = { ...existing };
+    if (existing.priceText === null && item.priceText !== null) {
+      merged.priceText = item.priceText;
+      merged.title = item.title;
+      merged.href = item.href;
+    }
+    if (!existing.imageSrc && item.imageSrc) {
+      merged.imageSrc = item.imageSrc;
+      merged.imageAlt = item.imageAlt;
+    }
+    if (!existing.bylineText && item.bylineText) {
+      merged.bylineText = item.bylineText;
+    }
+    itemMap.set(item.id, merged);
+  }
+  return itemMap;
+}
+
 function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -102,17 +127,9 @@ async function scrapeWishlist(url) {
       });
 
     const itemMap = new Map();
-    const mergeItems = (found) => {
-      for (const item of found) {
-        const existing = itemMap.get(item.id);
-        if (!existing || (existing.priceText === null && item.priceText !== null)) {
-          itemMap.set(item.id, item);
-        }
-      }
-    };
 
     const scrollAndCollect = async () => {
-      mergeItems(await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems());
 
       let scrolled = 0;
       const scrollHeight = await page.evaluate(() => document.body.scrollHeight);
@@ -120,17 +137,17 @@ async function scrapeWishlist(url) {
         await page.evaluate((y) => window.scrollBy(0, y), 800);
         scrolled += 800;
         await new Promise((resolve) => setTimeout(resolve, 250));
-        mergeItems(await extractCurrentItems());
+        mergeItems(itemMap, await extractCurrentItems());
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems());
 
       // Scroll back to the top so items that got virtualized away during the descent
       // (in particular the cheapest ones, which sort first) get a final chance to
       // re-render with their price populated.
       await page.evaluate(() => window.scrollTo(0, 0));
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems());
     };
 
     await scrollAndCollect();
@@ -268,4 +285,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAuthor, resolveImageUrl };
+module.exports = { parseAuthor, resolveImageUrl, mergeItems };

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAuthor, resolveImageUrl } = require('../check-wishlist');
+const { parseAuthor, resolveImageUrl, mergeItems } = require('../check-wishlist');
 
 test('parseAuthor strips the leading "by " and trailing format parenthetical', () => {
   assert.equal(parseAuthor('by Michael Codella, Bruce Bennett (Kindle Edition)'), 'Michael Codella, Bruce Bennett');
@@ -46,4 +46,25 @@ test('resolveImageUrl rejects a protocol-relative URL', () => {
 test('resolveImageUrl returns null for null/empty input', () => {
   assert.equal(resolveImageUrl(null), null);
   assert.equal(resolveImageUrl(''), null);
+});
+
+test('mergeItems fills in price after image/byline were already found', () => {
+  const map = new Map();
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: null, imageSrc: 'https://img', imageAlt: 'alt', bylineText: 'by A' }]);
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageSrc: null, imageAlt: null, bylineText: null }]);
+  assert.deepEqual(map.get('1'), { id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageSrc: 'https://img', imageAlt: 'alt', bylineText: 'by A' });
+});
+
+test('mergeItems fills in image/byline after price was already found', () => {
+  const map = new Map();
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageSrc: null, imageAlt: null, bylineText: null }]);
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: null, imageSrc: 'https://img', imageAlt: 'alt', bylineText: 'by A' }]);
+  assert.deepEqual(map.get('1'), { id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageSrc: 'https://img', imageAlt: 'alt', bylineText: 'by A' });
+});
+
+test('mergeItems does not let a priceless pass blank out an already-found price', () => {
+  const map = new Map();
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageSrc: null, imageAlt: null, bylineText: null }]);
+  mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: null, imageSrc: null, imageAlt: null, bylineText: null }]);
+  assert.equal(map.get('1').priceText, '$5.00');
 });
