@@ -1,0 +1,32 @@
+# Routine version updates. Security updates are separate: they come from the
+# repository's settings and ignore the schedule, grouping and cooldown here.
+# Patch and minor updates merge themselves, through
+# .github/workflows/dependabot-auto-merge.yml.
+
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Nobody reviews these before they merge, so give a bad release a week to
+    # be noticed and pulled first.
+    cooldown:
+      default-days: 7
+    # One pull request a week. Major updates each get their own, so one that
+    # needs a human doesn't hold up the rest.
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # Actions here are pinned to major versions, so only major updates show up,
+  # and those always wait for a human.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

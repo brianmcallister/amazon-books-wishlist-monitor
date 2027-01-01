@@ -268,7 +268,7 @@ The two sections overlap on purpose for now. Once a real run shows their totals 
 
 - No price-drop override or other scope creep on the dedup feature (see issue #1's own non-goals — this harness doesn't relitigate them).
 - No database, no external service, no GitHub Actions cache/artifacts for pipeline state — git commits only, per "Git as the inter-stage handoff mechanism" above. Telemetry artifacts are reporting data, not state: no stage reads them to decide anything.
-- No auto-merge until the PR Risk Analyzer has an actual track record to point to.
+- No auto-merge until the PR Risk Analyzer has an actual track record to point to. This covers the pipeline's own PRs. Dependabot's patch and minor updates are separate and do auto-merge, through `.github/workflows/dependabot-auto-merge.yml`.
 - No stage spawns another stage directly — GitHub Actions' own job graph (`needs:`) is the only dispatch mechanism; there's no recursive delegation to guard against because there's no in-process dispatch at all.
 - No trigger mechanism beyond the Actions-tab `workflow_dispatch` form — no issue labels, no `issue_comment` webhook workflow. One button, one field, every time.
 
