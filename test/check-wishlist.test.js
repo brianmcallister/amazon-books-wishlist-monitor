@@ -124,3 +124,10 @@ test('mergeItems preserves items absent from the new found list', () => {
   const result = mergeItems(existing, []);
   assert.deepEqual(result, existing);
 });
+
+const { extractItemsFromPage } = require('../check-wishlist');
+
+test('extractItemsFromPage is exported as a standalone, zero-argument function', () => {
+  assert.equal(typeof extractItemsFromPage, 'function');
+  assert.equal(extractItemsFromPage.length, 0);
+});

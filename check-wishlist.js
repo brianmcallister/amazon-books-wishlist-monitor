@@ -50,6 +50,25 @@ function mergeItems(existingItems, foundItems) {
   return Array.from(itemMap.values());
 }
 
+function extractItemsFromPage() {
+  const results = [];
+  document.querySelectorAll('[id^="item_"]').forEach((el) => {
+    const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
+    const priceEl =
+      el.querySelector('[id^="itemPrice_"]') ||
+      el.querySelector('.a-price .a-offscreen') ||
+      el.querySelector('[class*="price"]');
+    if (!titleEl) return;
+    results.push({
+      id: el.id,
+      title: titleEl.textContent.trim(),
+      priceText: priceEl ? priceEl.textContent.trim() : null,
+      href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
+    });
+  });
+  return results;
+}
+
 async function scrapeWishlist(url) {
   const browser = await puppeteer.launch({
     headless: 'new',
@@ -76,25 +95,7 @@ async function scrapeWishlist(url) {
     // element unmounted before a single end-of-scroll read would catch it. So instead of
     // reading once at the bottom, we read at every scroll step and merge by item id,
     // keeping whichever pass actually saw a price.
-    const extractCurrentItems = () =>
-      page.evaluate(() => {
-        const results = [];
-        document.querySelectorAll('[id^="item_"]').forEach((el) => {
-          const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
-          const priceEl =
-            el.querySelector('[id^="itemPrice_"]') ||
-            el.querySelector('.a-price .a-offscreen') ||
-            el.querySelector('[class*="price"]');
-          if (!titleEl) return;
-          results.push({
-            id: el.id,
-            title: titleEl.textContent.trim(),
-            priceText: priceEl ? priceEl.textContent.trim() : null,
-            href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
-          });
-        });
-        return results;
-      });
+    const extractCurrentItems = () => page.evaluate(extractItemsFromPage);
 
     let items = [];
 
@@ -255,4 +256,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parsePrice, resolveUrl, escapeHtml, mergeItems };
+module.exports = { parsePrice, resolveUrl, escapeHtml, mergeItems, extractItemsFromPage };
