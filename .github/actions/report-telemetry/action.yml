@@ -27,7 +27,7 @@ runs:
       shell: bash
       run: |
         npm install --silent --no-save --prefix "$RUNNER_TEMP/harness-telemetry" \
-          "git+https://github.com/brianmcallister/harness-telemetry-reporting.git#0e5007ba63453efdda970690b3d3708203c0ff92"
+          "git+https://github.com/brianmcallister/harness-telemetry-reporting.git#eb4965df76176c7d8c50af41fc7ea0463f20030e"
 
     - name: Build the report
       shell: bash
