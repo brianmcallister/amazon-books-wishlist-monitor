@@ -18,7 +18,7 @@ function buildRow(match) {
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
           <tr>
             <td width="72" valign="middle" style="width:72px;padding-right:12px;">
-              ${cover}
+              <a href="${url}" style="display:block;text-decoration:none;">${cover}</a>
             </td>
             <td valign="middle">
               <div style="font-size:15px;line-height:21px;"><a href="${url}" style="color:#0b57d0;text-decoration:none;">${title}</a></div>

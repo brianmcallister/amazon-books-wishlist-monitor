@@ -65,7 +65,8 @@ function mergeItems(itemMap, found) {
       merged.title = item.title;
       merged.href = item.href;
     }
-    if (!existing.imageSrc && item.imageSrc) {
+    // Compare resolved URLs so that Amazon's placeholder never blocks the real cover.
+    if (!resolveImageUrl(existing.imageSrc) && resolveImageUrl(item.imageSrc)) {
       merged.imageSrc = item.imageSrc;
       merged.imageAlt = item.imageAlt;
     }

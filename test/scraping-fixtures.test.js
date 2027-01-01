@@ -10,7 +10,11 @@ async function extractFromFixture(fixtureName) {
   const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
-    await page.setContent(html);
+    // The fixtures reference live Amazon scripts and images; keep the test offline.
+    await page.setJavaScriptEnabled(false);
+    await page.setRequestInterception(true);
+    page.on('request', (request) => request.abort());
+    await page.setContent(html, { waitUntil: 'domcontentloaded' });
     return await extractCurrentItems(page);
   } finally {
     await browser.close();

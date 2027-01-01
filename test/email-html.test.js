@@ -85,3 +85,17 @@ test('buildEmailHtml escapes a title containing &, <, and quotes, including insi
   assert.ok(!html.includes('<Rule>'));
   assert.match(html, /Cats &amp; &quot;Dogs&quot; &lt;Rule&gt;/);
 });
+
+test('buildEmailHtml links the cover, or its grey block, as well as the title', () => {
+  const url = 'https://www.amazon.com/dp/X';
+  for (const image of ['https://m.media-amazon.com/images/I/x.jpg', null]) {
+    const html = buildEmailHtml({
+      matches: [{ title: 'T', author: 'A', price: 1.99, url, image }],
+      totalScanned: 1,
+      wishlistUrl: 'https://www.amazon.com/wishlist',
+      priceThreshold: 5,
+    });
+    assert.equal(html.split(`<a href="${url}"`).length - 1, 2);
+    assert.match(html, /<a href="https:\/\/www\.amazon\.com\/dp\/X"[^>]*><(img|div) /);
+  }
+});

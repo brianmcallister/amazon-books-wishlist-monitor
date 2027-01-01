@@ -68,3 +68,15 @@ test('mergeItems does not let a priceless pass blank out an already-found price'
   mergeItems(map, [{ id: '1', title: 'T', href: '/dp/X', priceText: null, imageSrc: null, imageAlt: null, bylineText: null }]);
   assert.equal(map.get('1').priceText, '$5.00');
 });
+
+test('mergeItems replaces a placeholder image with the real cover from a later pass', () => {
+  const placeholder = 'https://m.media-amazon.com/images/G/01/wishlist/placeholder._CB544627345_.png';
+  const cover = 'https://m.media-amazon.com/images/I/51-oOb7IldL._SS135_.jpg';
+  const item = { id: '1', title: 'T', href: '/dp/X', priceText: '$5.00', imageAlt: 'T', bylineText: 'by A' };
+  const map = new Map();
+  mergeItems(map, [{ ...item, imageSrc: placeholder }]);
+  mergeItems(map, [{ ...item, imageSrc: cover }]);
+  assert.equal(map.get('1').imageSrc, cover);
+  mergeItems(map, [{ ...item, imageSrc: placeholder }]);
+  assert.equal(map.get('1').imageSrc, cover);
+});
