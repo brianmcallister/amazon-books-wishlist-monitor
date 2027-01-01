@@ -80,6 +80,35 @@ function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Amazon virtualizes the wishlist: items scrolled out of view can have their price
+// element (and image/byline) unmounted before a single end-of-scroll read would catch
+// it. So instead of reading once at the bottom, we read at every scroll step and merge
+// by item id, keeping whichever pass actually saw each field.
+const extractCurrentItems = (page) =>
+  page.evaluate(() => {
+    const results = [];
+    document.querySelectorAll('[id^="item_"]').forEach((el) => {
+      const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
+      const priceEl =
+        el.querySelector('[id^="itemPrice_"]') ||
+        el.querySelector('.a-price .a-offscreen') ||
+        el.querySelector('[class*="price"]');
+      const imageEl = el.querySelector('img');
+      const bylineEl = el.querySelector('[id^="item-byline-"]');
+      if (!titleEl) return;
+      results.push({
+        id: el.id,
+        title: titleEl.textContent.trim(),
+        priceText: priceEl ? priceEl.textContent.trim() : null,
+        href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
+        imageSrc: imageEl ? imageEl.getAttribute('src') : null,
+        imageAlt: imageEl ? imageEl.getAttribute('alt') : null,
+        bylineText: bylineEl ? bylineEl.textContent.trim() : null,
+      });
+    });
+    return results;
+  });
+
 async function scrapeWishlist(url) {
   const browser = await puppeteer.launch({
     headless: 'new',
@@ -102,34 +131,10 @@ async function scrapeWishlist(url) {
       console.log(`Body text preview: ${bodyText.replace(/\s+/g, ' ').trim()}`);
     }
 
-    // Amazon virtualizes the wishlist: items scrolled out of view can have their price
-    // element unmounted before a single end-of-scroll read would catch it. So instead of
-    // reading once at the bottom, we read at every scroll step and merge by item id,
-    // keeping whichever pass actually saw a price.
-    const extractCurrentItems = () =>
-      page.evaluate(() => {
-        const results = [];
-        document.querySelectorAll('[id^="item_"]').forEach((el) => {
-          const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
-          const priceEl =
-            el.querySelector('[id^="itemPrice_"]') ||
-            el.querySelector('.a-price .a-offscreen') ||
-            el.querySelector('[class*="price"]');
-          if (!titleEl) return;
-          results.push({
-            id: el.id,
-            title: titleEl.textContent.trim(),
-            priceText: priceEl ? priceEl.textContent.trim() : null,
-            href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
-          });
-        });
-        return results;
-      });
-
     const itemMap = new Map();
 
     const scrollAndCollect = async () => {
-      mergeItems(itemMap, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
 
       let scrolled = 0;
       const scrollHeight = await page.evaluate(() => document.body.scrollHeight);
@@ -137,17 +142,17 @@ async function scrapeWishlist(url) {
         await page.evaluate((y) => window.scrollBy(0, y), 800);
         scrolled += 800;
         await new Promise((resolve) => setTimeout(resolve, 250));
-        mergeItems(itemMap, await extractCurrentItems());
+        mergeItems(itemMap, await extractCurrentItems(page));
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(itemMap, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
 
       // Scroll back to the top so items that got virtualized away during the descent
       // (in particular the cheapest ones, which sort first) get a final chance to
       // re-render with their price populated.
       await page.evaluate(() => window.scrollTo(0, 0));
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(itemMap, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
     };
 
     await scrollAndCollect();
@@ -178,6 +183,8 @@ async function scrapeWishlist(url) {
       price: parsePrice(item.priceText),
       priceText: item.priceText,
       url: resolveUrl(item.href),
+      image: resolveImageUrl(item.imageSrc),
+      author: parseAuthor(item.bylineText),
     }));
   } finally {
     await browser.close();
@@ -285,4 +292,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAuthor, resolveImageUrl, mergeItems };
+module.exports = { parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems };
