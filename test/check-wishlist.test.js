@@ -90,3 +90,37 @@ test('escapeHtml escapes angle brackets, ampersands, and quotes', () => {
 test('escapeHtml leaves plain text unchanged', () => {
   assert.equal(escapeHtml('plain text'), 'plain text');
 });
+
+const { mergeItems } = require('../check-wishlist');
+
+test('mergeItems adds items not yet seen', () => {
+  const result = mergeItems([], [{ id: 'item_1', title: 'Book A', priceText: '$9.99', href: '/dp/A' }]);
+  assert.deepEqual(result, [{ id: 'item_1', title: 'Book A', priceText: '$9.99', href: '/dp/A' }]);
+});
+
+test('mergeItems fills in a price for an item that previously had none', () => {
+  const existing = [{ id: 'item_1', title: 'Book A', priceText: null, href: '/dp/A' }];
+  const found = [{ id: 'item_1', title: 'Book A', priceText: '$9.99', href: '/dp/A' }];
+  const result = mergeItems(existing, found);
+  assert.equal(result.find((i) => i.id === 'item_1').priceText, '$9.99');
+});
+
+test('mergeItems keeps the existing priced item rather than overwriting it', () => {
+  const existing = [{ id: 'item_1', title: 'Book A', priceText: '$9.99', href: '/dp/A' }];
+  const found = [{ id: 'item_1', title: 'Book A', priceText: '$19.99', href: '/dp/A' }];
+  const result = mergeItems(existing, found);
+  assert.equal(result.find((i) => i.id === 'item_1').priceText, '$9.99');
+});
+
+test('mergeItems leaves a still-unpriced item unpriced when neither pass has a price', () => {
+  const existing = [{ id: 'item_1', title: 'Book A', priceText: null, href: '/dp/A' }];
+  const found = [{ id: 'item_1', title: 'Book A', priceText: null, href: '/dp/A' }];
+  const result = mergeItems(existing, found);
+  assert.equal(result.find((i) => i.id === 'item_1').priceText, null);
+});
+
+test('mergeItems preserves items absent from the new found list', () => {
+  const existing = [{ id: 'item_1', title: 'Book A', priceText: '$9.99', href: '/dp/A' }];
+  const result = mergeItems(existing, []);
+  assert.deepEqual(result, existing);
+});

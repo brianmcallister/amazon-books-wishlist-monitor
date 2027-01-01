@@ -39,6 +39,17 @@ function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function mergeItems(existingItems, foundItems) {
+  const itemMap = new Map(existingItems.map((item) => [item.id, item]));
+  for (const item of foundItems) {
+    const existing = itemMap.get(item.id);
+    if (!existing || (existing.priceText === null && item.priceText !== null)) {
+      itemMap.set(item.id, item);
+    }
+  }
+  return Array.from(itemMap.values());
+}
+
 async function scrapeWishlist(url) {
   const browser = await puppeteer.launch({
     headless: 'new',
@@ -85,18 +96,10 @@ async function scrapeWishlist(url) {
         return results;
       });
 
-    const itemMap = new Map();
-    const mergeItems = (found) => {
-      for (const item of found) {
-        const existing = itemMap.get(item.id);
-        if (!existing || (existing.priceText === null && item.priceText !== null)) {
-          itemMap.set(item.id, item);
-        }
-      }
-    };
+    let items = [];
 
     const scrollAndCollect = async () => {
-      mergeItems(await extractCurrentItems());
+      items = mergeItems(items, await extractCurrentItems());
 
       let scrolled = 0;
       const scrollHeight = await page.evaluate(() => document.body.scrollHeight);
@@ -104,33 +107,33 @@ async function scrapeWishlist(url) {
         await page.evaluate((y) => window.scrollBy(0, y), 800);
         scrolled += 800;
         await new Promise((resolve) => setTimeout(resolve, 250));
-        mergeItems(await extractCurrentItems());
+        items = mergeItems(items, await extractCurrentItems());
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(await extractCurrentItems());
+      items = mergeItems(items, await extractCurrentItems());
 
       // Scroll back to the top so items that got virtualized away during the descent
       // (in particular the cheapest ones, which sort first) get a final chance to
       // re-render with their price populated.
       await page.evaluate(() => window.scrollTo(0, 0));
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      mergeItems(await extractCurrentItems());
+      items = mergeItems(items, await extractCurrentItems());
     };
 
     await scrollAndCollect();
-    console.log(`Unique items merged after first pass: ${itemMap.size}`);
+    console.log(`Unique items merged after first pass: ${items.length}`);
 
     // Amazon's wishlist fetches live prices via a client-side API call that sometimes
     // fails outright for a subset of items (their own UI has a hidden "An error
     // occurred, please try again in a moment" alert for exactly this case). A reload
     // re-issues that call, so retry once for any item still missing a price.
-    const missingAfterFirstPass = Array.from(itemMap.values()).filter((i) => i.priceText === null).length;
+    const missingAfterFirstPass = items.filter((i) => i.priceText === null).length;
     if (missingAfterFirstPass > 0) {
       console.log(`${missingAfterFirstPass} item(s) still missing a price after first pass. Reloading and retrying once...`);
       await page.reload({ waitUntil: 'networkidle2', timeout: 30000 });
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await scrollAndCollect();
-      const missingAfterRetry = Array.from(itemMap.values()).filter((i) => i.priceText === null).length;
+      const missingAfterRetry = items.filter((i) => i.priceText === null).length;
       console.log(`${missingAfterRetry} item(s) still missing a price after retry.`);
     }
 
@@ -140,7 +143,7 @@ async function scrapeWishlist(url) {
       console.log('Saved wishlist-debug.png and wishlist-debug.html');
     }
 
-    return Array.from(itemMap.values()).map((item) => ({
+    return items.map((item) => ({
       title: item.title,
       price: parsePrice(item.priceText),
       priceText: item.priceText,
@@ -252,4 +255,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parsePrice, resolveUrl, escapeHtml };
+module.exports = { parsePrice, resolveUrl, escapeHtml, mergeItems };
