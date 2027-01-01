@@ -242,7 +242,7 @@ jobs:
           claude_args: |
             --model claude-sonnet-5
             --permission-mode bypassPermissions
-            --max-turns 60
+            --max-turns 100
             --disallowedTools "ScheduleWakeup,mcp__*"
             --json-schema '{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"index":{"type":"integer"},"total":{"type":"integer"},"description":{"type":"string"}},"required":["index","total","description"]}},"summary":{"type":"string"}},"required":["tasks","summary"]}'
 
