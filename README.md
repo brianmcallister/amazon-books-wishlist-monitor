@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Logo: a book shaped like a price tag, with a heart on the cover" width="160">
+</p>
+
 # amazon-books-wishlist-monitor
 
 Checks a public Amazon wish list daily for books under a price threshold and
