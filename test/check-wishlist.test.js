@@ -27,3 +27,66 @@ test('check-wishlist.js exports parsePrice, resolveUrl, and escapeHtml', () => {
   assert.equal(typeof mod.resolveUrl, 'function');
   assert.equal(typeof mod.escapeHtml, 'function');
 });
+
+const { parsePrice, resolveUrl, escapeHtml } = require('../check-wishlist');
+
+test('parsePrice parses a plain dollar amount', () => {
+  assert.equal(parsePrice('$12.99'), 12.99);
+});
+
+test('parsePrice parses an amount with no dollar sign', () => {
+  assert.equal(parsePrice('12.99'), 12.99);
+});
+
+test('parsePrice strips thousands-separator commas', () => {
+  assert.equal(parsePrice('$1,234.56'), 1234.56);
+});
+
+test('parsePrice parses a whole-dollar amount with no decimal', () => {
+  assert.equal(parsePrice('$5'), 5);
+});
+
+test('parsePrice returns null for null input', () => {
+  assert.equal(parsePrice(null), null);
+});
+
+test('parsePrice returns null for an empty string', () => {
+  assert.equal(parsePrice(''), null);
+});
+
+test('parsePrice returns null when there is no parseable number', () => {
+  assert.equal(parsePrice('Currently unavailable'), null);
+});
+
+test('resolveUrl resolves a relative href against the Amazon origin', () => {
+  assert.equal(
+    resolveUrl('/dp/B0123456789/ref=something'),
+    'https://www.amazon.com/dp/B0123456789/ref=something'
+  );
+});
+
+test('resolveUrl leaves an absolute href unchanged', () => {
+  assert.equal(
+    resolveUrl('https://www.amazon.com/dp/B0123456789'),
+    'https://www.amazon.com/dp/B0123456789'
+  );
+});
+
+test('resolveUrl returns null for null input', () => {
+  assert.equal(resolveUrl(null), null);
+});
+
+test('resolveUrl returns null for an empty string', () => {
+  assert.equal(resolveUrl(''), null);
+});
+
+test('escapeHtml escapes angle brackets, ampersands, and quotes', () => {
+  assert.equal(
+    escapeHtml(`<b>Tom & Jerry's "Big" Day</b>`),
+    '&lt;b&gt;Tom &amp; Jerry&#39;s &quot;Big&quot; Day&lt;/b&gt;'
+  );
+});
+
+test('escapeHtml leaves plain text unchanged', () => {
+  assert.equal(escapeHtml('plain text'), 'plain text');
+});
