@@ -18,8 +18,6 @@ jobs:
         with:
           node-version: '20'
 
-      - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true' # unit tests don't launch a browser; skip the Chromium download
+      - run: npm ci # also downloads the Chrome that the fixture scraping tests launch
 
       - run: npm test

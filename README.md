@@ -1,4 +1,9 @@
-# amazon-books-wishlist-monitor
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lockup-dark.svg">
+    <img src="docs/assets/lockup-light.svg" alt="Amazon Books Wishlist Monitor" width="547">
+  </picture>
+</p>
 
 Checks a public Amazon wish list daily for books under a price threshold and
 emails a digest. Read-only detection only — it does not purchase anything.

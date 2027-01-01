@@ -14,6 +14,7 @@ const {
   isDryRun,
   formatDryRunMessage,
 } = require('./notification-state');
+const { buildEmailHtml } = require('./email-html');
 
 const DEFAULT_WISHLIST_URL =
   'https://www.amazon.com/hz/wishlist/ls/9NVXER5P409J?type=wishlist&filter=unpurchased&sort=price-asc&viewType=list';
@@ -35,39 +36,76 @@ function resolveUrl(href) {
   return href.startsWith('http') ? href : new URL(href, 'https://www.amazon.com').toString();
 }
 
-function escapeHtml(str) {
-  return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function resolveImageUrl(rawSrc) {
+  if (!rawSrc) return null;
+  if (!rawSrc.startsWith('https://')) return null;
+  if (rawSrc.includes('/images/G/01/wishlist/placeholder')) return null;
+  return rawSrc;
 }
 
-function mergeItems(existingItems, foundItems) {
-  const itemMap = new Map(existingItems.map((item) => [item.id, item]));
-  for (const item of foundItems) {
+function parseAuthor(bylineText) {
+  if (!bylineText) return null;
+  return bylineText
+    .trim()
+    .replace(/^by /, '')
+    .replace(/\s*\([^)]*\)$/, '')
+    .trim();
+}
+
+function mergeItems(itemMap, found) {
+  for (const item of found) {
     const existing = itemMap.get(item.id);
-    if (!existing || (existing.priceText === null && item.priceText !== null)) {
+    if (!existing) {
       itemMap.set(item.id, item);
+      continue;
     }
+    const merged = { ...existing };
+    if (existing.priceText === null && item.priceText !== null) {
+      merged.priceText = item.priceText;
+      merged.title = item.title;
+      merged.href = item.href;
+    }
+    // Compare resolved URLs so that Amazon's placeholder never blocks the real cover.
+    if (!resolveImageUrl(existing.imageSrc) && resolveImageUrl(item.imageSrc)) {
+      merged.imageSrc = item.imageSrc;
+      merged.imageAlt = item.imageAlt;
+    }
+    if (!existing.bylineText && item.bylineText) {
+      merged.bylineText = item.bylineText;
+    }
+    itemMap.set(item.id, merged);
   }
-  return Array.from(itemMap.values());
+  return itemMap;
 }
 
-function extractItemsFromPage() {
-  const results = [];
-  document.querySelectorAll('[id^="item_"]').forEach((el) => {
-    const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
-    const priceEl =
-      el.querySelector('[id^="itemPrice_"]') ||
-      el.querySelector('.a-price .a-offscreen') ||
-      el.querySelector('[class*="price"]');
-    if (!titleEl) return;
-    results.push({
-      id: el.id,
-      title: titleEl.textContent.trim(),
-      priceText: priceEl ? priceEl.textContent.trim() : null,
-      href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
+// Amazon virtualizes the wishlist: items scrolled out of view can have their price
+// element (and image/byline) unmounted before a single end-of-scroll read would catch
+// it. So instead of reading once at the bottom, we read at every scroll step and merge
+// by item id, keeping whichever pass actually saw each field.
+const extractCurrentItems = (page) =>
+  page.evaluate(() => {
+    const results = [];
+    document.querySelectorAll('[id^="item_"]').forEach((el) => {
+      const titleEl = el.querySelector('[id^="itemName_"]') || el.querySelector('a[href*="/dp/"]');
+      const priceEl =
+        el.querySelector('[id^="itemPrice_"]') ||
+        el.querySelector('.a-price .a-offscreen') ||
+        el.querySelector('[class*="price"]');
+      const imageEl = el.querySelector('img');
+      const bylineEl = el.querySelector('[id^="item-byline-"]');
+      if (!titleEl) return;
+      results.push({
+        id: el.id,
+        title: titleEl.textContent.trim(),
+        priceText: priceEl ? priceEl.textContent.trim() : null,
+        href: titleEl.tagName === 'A' ? titleEl.getAttribute('href') : titleEl.closest('a')?.getAttribute('href'),
+        imageSrc: imageEl ? imageEl.getAttribute('src') : null,
+        imageAlt: imageEl ? imageEl.getAttribute('alt') : null,
+        bylineText: bylineEl ? bylineEl.textContent.trim() : null,
+      });
     });
+    return results;
   });
-  return results;
-}
 
 async function scrapeWishlist(url) {
   const browser = await puppeteer.launch({
@@ -91,16 +129,10 @@ async function scrapeWishlist(url) {
       console.log(`Body text preview: ${bodyText.replace(/\s+/g, ' ').trim()}`);
     }
 
-    // Amazon virtualizes the wishlist: items scrolled out of view can have their price
-    // element unmounted before a single end-of-scroll read would catch it. So instead of
-    // reading once at the bottom, we read at every scroll step and merge by item id,
-    // keeping whichever pass actually saw a price.
-    const extractCurrentItems = () => page.evaluate(extractItemsFromPage);
-
-    let items = [];
+    const itemMap = new Map();
 
     const scrollAndCollect = async () => {
-      items = mergeItems(items, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
 
       let scrolled = 0;
       const scrollHeight = await page.evaluate(() => document.body.scrollHeight);
@@ -108,33 +140,33 @@ async function scrapeWishlist(url) {
         await page.evaluate((y) => window.scrollBy(0, y), 800);
         scrolled += 800;
         await new Promise((resolve) => setTimeout(resolve, 250));
-        items = mergeItems(items, await extractCurrentItems());
+        mergeItems(itemMap, await extractCurrentItems(page));
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      items = mergeItems(items, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
 
       // Scroll back to the top so items that got virtualized away during the descent
       // (in particular the cheapest ones, which sort first) get a final chance to
       // re-render with their price populated.
       await page.evaluate(() => window.scrollTo(0, 0));
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      items = mergeItems(items, await extractCurrentItems());
+      mergeItems(itemMap, await extractCurrentItems(page));
     };
 
     await scrollAndCollect();
-    console.log(`Unique items merged after first pass: ${items.length}`);
+    console.log(`Unique items merged after first pass: ${itemMap.size}`);
 
     // Amazon's wishlist fetches live prices via a client-side API call that sometimes
     // fails outright for a subset of items (their own UI has a hidden "An error
     // occurred, please try again in a moment" alert for exactly this case). A reload
     // re-issues that call, so retry once for any item still missing a price.
-    const missingAfterFirstPass = items.filter((i) => i.priceText === null).length;
+    const missingAfterFirstPass = Array.from(itemMap.values()).filter((i) => i.priceText === null).length;
     if (missingAfterFirstPass > 0) {
       console.log(`${missingAfterFirstPass} item(s) still missing a price after first pass. Reloading and retrying once...`);
       await page.reload({ waitUntil: 'networkidle2', timeout: 30000 });
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await scrollAndCollect();
-      const missingAfterRetry = items.filter((i) => i.priceText === null).length;
+      const missingAfterRetry = Array.from(itemMap.values()).filter((i) => i.priceText === null).length;
       console.log(`${missingAfterRetry} item(s) still missing a price after retry.`);
     }
 
@@ -144,11 +176,13 @@ async function scrapeWishlist(url) {
       console.log('Saved wishlist-debug.png and wishlist-debug.html');
     }
 
-    return items.map((item) => ({
+    return Array.from(itemMap.values()).map((item) => ({
       title: item.title,
       price: parsePrice(item.priceText),
       priceText: item.priceText,
       url: resolveUrl(item.href),
+      image: resolveImageUrl(item.imageSrc),
+      author: parseAuthor(item.bylineText),
     }));
   } finally {
     await browser.close();
@@ -190,10 +224,7 @@ async function sendEmail({ matches, totalScanned }) {
   const textLines = matches.map((m) => `- ${m.title} -- $${m.price.toFixed(2)}\n  ${m.url}`).join('\n\n');
   const text = `${matches.length} book(s) on your wishlist are under $${PRICE_THRESHOLD}:\n\n${textLines}\n\nScanned ${totalScanned} items from ${WISHLIST_URL}`;
 
-  const htmlItems = matches
-    .map((m) => `<li><a href="${m.url}">${escapeHtml(m.title)}</a> &mdash; $${m.price.toFixed(2)}</li>`)
-    .join('');
-  const html = `<p>${matches.length} book(s) on your wishlist are under $${PRICE_THRESHOLD}:</p><ul>${htmlItems}</ul><p style="color:#888;font-size:12px">Scanned ${totalScanned} items from <a href="${WISHLIST_URL}">your wishlist</a>.</p>`;
+  const html = buildEmailHtml({ matches, totalScanned, wishlistUrl: WISHLIST_URL, priceThreshold: PRICE_THRESHOLD });
 
   await transporter.sendMail({
     from,
@@ -256,4 +287,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parsePrice, resolveUrl, escapeHtml, mergeItems, extractItemsFromPage };
+module.exports = { parsePrice, resolveUrl, parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems };
