@@ -1,3 +1,4 @@
 node_modules/
 *.png
+!docs/designs/**/*.png
 wishlist-debug.html
