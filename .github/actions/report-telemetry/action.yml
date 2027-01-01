@@ -1,0 +1,53 @@
+name: Report telemetry
+description: >
+  Builds a report from every telemetry artifact saved for an issue and writes
+  it into the description of the branch's open pull request. Needs
+  actions: read and pull-requests: write. Call it with continue-on-error.
+
+inputs:
+  issue:
+    description: Issue number the pipeline is working
+    required: true
+  branch:
+    description: Branch whose open pull request gets the report
+    required: true
+  own-artifact:
+    description: This job's own telemetry artifact, read from disk instead of downloaded
+    required: true
+  token:
+    description: GitHub token
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Separate from the step that holds the token, and outside the checkout so
+    # package.json is untouched. Pinned: bump the commit to upgrade.
+    - name: Install harness-telemetry-reporting
+      shell: bash
+      run: |
+        npm install --silent --no-save --prefix "$RUNNER_TEMP/harness-telemetry" \
+          "git+https://github.com/brianmcallister/harness-telemetry-reporting.git#0e5007ba63453efdda970690b3d3708203c0ff92"
+
+    - name: Build the report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ISSUE: ${{ inputs.issue }}
+        BRANCH: ${{ inputs.branch }}
+        OWN_ARTIFACT: ${{ inputs.own-artifact }}
+      run: |
+        pr=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number')
+        if [ -z "$pr" ]; then
+          echo "No open pull request for $BRANCH -- nothing to report on."
+          exit 0
+        fi
+        mkdir -p "$RUNNER_TEMP/telemetry"
+        node scripts/fetch-telemetry.js "$ISSUE" "$RUNNER_TEMP/telemetry-fetched" "$OWN_ARTIFACT"
+        "$RUNNER_TEMP/harness-telemetry/node_modules/.bin/harness-telemetry" report \
+          --input "$RUNNER_TEMP/telemetry" \
+          --input "$RUNNER_TEMP/telemetry-fetched" \
+          --config harness-telemetry.config.json \
+          --where "pr.issue=$ISSUE" \
+          --pr "$GITHUB_REPOSITORY#$pr" \
+          --inject

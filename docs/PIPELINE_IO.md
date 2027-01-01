@@ -261,6 +261,12 @@ The rubric itself lives in `AGENT_HARNESS.md`'s "PR Risk Analyzer" section — t
 
 ---
 
+## Telemetry
+
+Every Claude stage also uploads one artifact, `telemetry-issue-<issue>-<run id>-<attempt>-<stage>`, holding `telemetry.jsonl` (one OTLP/JSON log export per line). `scripts/fetch-telemetry.js` finds artifacts by that name, so a rename has to change both. The Deployer jobs turn them into the PR's `## Run telemetry` section, configured by `harness-telemetry.config.json`. See `AGENT_HARNESS.md`'s "Observability."
+
+---
+
 ## Adding or changing a contract
 
 If you change a `--json-schema` in `agent-pipeline.yml`, update this file in the same commit — the schemas here are transcriptions, and a stale transcription is worse than none. Same for the templates: the enforced heading list lives in the workflow's `validate-agent-output.js` invocation, the human-readable template lives here and in the relevant `.claude/agents/*.md` file, and all three need to agree.
