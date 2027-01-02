@@ -5,8 +5,8 @@
 //
 // Resolves the branch name for an issue, whether this run is a fresh start
 // or a resume, which .agents/*.md stage files already exist on that branch,
-// and any issue comments posted since the pipeline's own last checkpoint
-// comment. These are all mechanical git/API facts -- branch-name slugging,
+// and any comments the repository owner posted on the issue since the
+// pipeline's own last checkpoint comment (see scripts/issue-trust.js). These are all mechanical git/API facts -- branch-name slugging,
 // "does this branch exist", "which .agents files are on it", "which issue
 // comments postdate the marker" -- that would otherwise have to be
 // re-derived via tool calls on every run for no reason. This script
@@ -23,19 +23,8 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
 const fs = require('fs');
-
-const CHECKPOINT_MARKER = '🤖 **Pipeline checkpoint';
-const BOT_LOGIN = 'claude[bot]';
-
-function gh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8' }).trim();
-}
-
-function ghJson(args) {
-  return JSON.parse(gh(args));
-}
+const { ghJson, fetchIssue, fetchComments, guidanceSinceCheckpoint } = require('./issue-trust');
 
 // Small stopword list so a title like "Suppress repeat notifications for
 // the same book within 14 days" slugs down to "suppress-repeat-
@@ -75,7 +64,7 @@ function main() {
     process.exit(1);
   }
 
-  const issue = ghJson(['api', `repos/{owner}/{repo}/issues/${issueNumber}`]);
+  const issue = fetchIssue(issueNumber);
   const candidateBranch = `issue-${issueNumber}-${slugify(issue.title)}`;
 
   // Match by prefix, not exact candidate name -- an earlier run's slug may
@@ -83,7 +72,7 @@ function main() {
   // algorithm changed), and the branch that actually has commits on it is
   // the one that matters, not the one this run would have picked from
   // scratch.
-  const branches = ghJson(['api', `repos/{owner}/{repo}/branches`]).filter(
+  const branches = ghJson([`repos/{owner}/{repo}/branches`]).filter(
     (b) => b.name === candidateBranch || b.name.startsWith(`issue-${issueNumber}-`)
   );
 
@@ -108,43 +97,26 @@ function main() {
   let agentsFiles = [];
   if (isResume) {
     try {
-      const contents = ghJson(['api', `repos/{owner}/{repo}/contents/.agents?ref=${branch}`]);
+      const contents = ghJson([`repos/{owner}/{repo}/contents/.agents?ref=${branch}`]);
       agentsFiles = contents.map((f) => f.name).sort();
     } catch (err) {
       agentsFiles = []; // .agents/ doesn't exist on this branch yet -- fine
     }
   }
 
-  let newGuidance = '';
-  let lastCheckpointFound = false;
-  if (isResume) {
-    const comments = ghJson(['api', `repos/{owner}/{repo}/issues/${issueNumber}/comments`]);
-    const checkpoints = comments.filter(
-      (c) => c.user.login === BOT_LOGIN && c.body.startsWith(CHECKPOINT_MARKER)
-    );
-    if (checkpoints.length > 0) {
-      lastCheckpointFound = true;
-      const last = checkpoints[checkpoints.length - 1];
-      const lastTime = new Date(last.created_at).getTime();
-      const after = comments.filter(
-        (c) => c.id !== last.id && new Date(c.created_at).getTime() > lastTime
-      );
-      newGuidance = after
-        .map((c) => `--- comment by ${c.user.login} at ${c.created_at} ---\n${c.body}`)
-        .join('\n\n');
-    }
-  }
+  const guidance = guidanceSinceCheckpoint(isResume ? fetchComments(issueNumber) : []);
 
   writeOutput('branch', branch);
   writeOutput('is_resume', String(isResume));
   writeOutput('agents_files_present', agentsFiles.join(','));
-  writeOutput('last_checkpoint_found', String(lastCheckpointFound));
-  writeOutput('new_guidance', newGuidance);
+  writeOutput('last_checkpoint_found', String(guidance.checkpointFound));
+  writeOutput('new_guidance', guidance.text);
 
   console.log(`Branch: ${branch} (${isResume ? 'resume' : 'fresh start'})`);
   console.log(`.agents files present: ${agentsFiles.join(', ') || '(none)'}`);
-  console.log(`Prior checkpoint comment found: ${lastCheckpointFound}`);
-  console.log(`New guidance since last checkpoint: ${newGuidance ? 'yes' : 'no'}`);
+  console.log(`Prior checkpoint comment found: ${guidance.checkpointFound}`);
+  console.log(`New guidance since last checkpoint: ${guidance.text ? 'yes' : 'no'}`);
+  console.log(`Ignored ${guidance.ignored} newer comment(s) not written by the repository owner.`);
 }
 
 main();

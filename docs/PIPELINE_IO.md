@@ -39,7 +39,7 @@ Validation steps run **last** in their job, after cost extraction and after any 
 | `THIS RUN IS A` | `resolve-pipeline-state.js` (`is_resume`) | `FRESH START (create it from main)` |
 | `.agents/*.md FILES ALREADY ON THAT BRANCH` | `resolve-pipeline-state.js` | `analysis.md,plan.md` |
 | `A PRIOR CHECKPOINT COMMENT WAS FOUND` | `resolve-pipeline-state.js` | `true` |
-| `NEW ISSUE COMMENTS SINCE THAT CHECKPOINT` | `resolve-pipeline-state.js` | *(comment bodies, or empty)* |
+| `NEW COMMENTS FROM THE REPOSITORY OWNER SINCE THAT CHECKPOINT` | `resolve-pipeline-state.js` | *(comment bodies, or empty)* |
 
 Analyzer is the only stage that receives resume state, because it's the only stage that acts on it — see `AGENT_HARNESS.md`'s "Fresh start vs. resume."
 
