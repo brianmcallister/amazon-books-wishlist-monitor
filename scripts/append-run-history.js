@@ -77,24 +77,33 @@ function main() {
     return;
   }
 
+  let notifiedChanged = true; // until git says otherwise, assume there is state to lose
+  let failure = null;
+  try {
+    notifiedChanged = hasChanges(NOTIFIED_PATH);
+    if (!saveHistory(env, notifiedChanged)) failure = 'could not push to main';
+  } catch (err) {
+    failure = err.message;
+  }
+  if (!failure) return;
+
+  // A lost history line is only worth a warning. Lost notification state means
+  // repeat emails, so that still fails the run.
+  console.log(`::${notifiedChanged ? 'error' : 'warning'}::Failed to save run history: ${failure.split('\n')[0]}`);
+  if (notifiedChanged) process.exit(1);
+}
+
+function saveHistory(env, notifiedChanged) {
   const record = loadRunRecord(RUN_RECORD_PATH) || buildWorkflowErrorRecord(env, new Date());
   fs.appendFileSync(HISTORY_PATH, `${JSON.stringify(record)}\n`);
 
-  const notifiedChanged = hasChanges(NOTIFIED_PATH);
   const pathsToCommit = notifiedChanged ? [HISTORY_PATH, NOTIFIED_PATH] : [HISTORY_PATH];
 
   configureGitIdentity();
   sh('git', ['add', ...pathsToCommit]);
   sh('git', ['commit', '-m', 'Record run history']);
 
-  const pushed = pushWithRebaseRetry(MAX_PUSH_ATTEMPTS);
-  if (!pushed) {
-    if (notifiedChanged) {
-      console.error(`Failed to push run history after ${MAX_PUSH_ATTEMPTS} attempts.`);
-      process.exit(1);
-    }
-    console.log(`::warning::Failed to push run history after ${MAX_PUSH_ATTEMPTS} attempts.`);
-  }
+  return pushWithRebaseRetry(MAX_PUSH_ATTEMPTS);
 }
 
 module.exports = { loadRunRecord, buildWorkflowErrorRecord, hasChanges, main, pushWithRebaseRetry };

@@ -40,17 +40,30 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SAVE_DEBUG_ARTIFACTS: 'true'
 
-      - name: Commit updated notification state
-        run: |
-          if [ -n "$(git status --porcelain notified.json)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add notified.json
-            git commit -m "Update notification state"
-            git push origin main
-          else
-            echo "No state changes to commit."
-          fi
+      # Commits run-history.jsonl and any notified.json change to main together.
+      # Does nothing on other branches.
+      - name: Record run history
+        if: always()
+        run: node scripts/append-run-history.js
+
+      - name: Read run outcome
+        if: always()
+        id: outcome
+        run: echo "outcome=$(jq -r '.outcome // "unknown"' run-record.json 2>/dev/null || echo unknown)" >> "$GITHUB_OUTPUT"
+
+      # Checks the recorded outcome, not the job status: an empty scrape still
+      # finishes green until #41 lands.
+      - name: Keep evidence from a failed run
+        if: always() && steps.outcome.outputs.outcome != 'ok'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wishlist-failure
+          path: |
+            wishlist-debug.png
+            wishlist-debug.html
+            run-record.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Upload debug artifacts
         if: always()

@@ -245,9 +245,9 @@ async function sendEmail({ matches, totalScanned }) {
 
 const RUN_RECORD_PATH = 'run-record.json';
 
-function writeRunRecord(record) {
+function writeRunRecord(facts, secrets) {
   try {
-    fs.writeFileSync(RUN_RECORD_PATH, JSON.stringify(record));
+    fs.writeFileSync(RUN_RECORD_PATH, JSON.stringify(buildRunRecord(facts, secrets)));
   } catch (err) {
     console.log(`::warning::Failed to write ${RUN_RECORD_PATH}: ${err.message}`);
   }
@@ -363,7 +363,10 @@ if (require.main === module) {
         EMAIL_TO: process.env.EMAIL_TO || DEFAULT_EMAIL_TO,
         EMAIL_FROM: process.env.EMAIL_FROM,
       };
-      writeRunRecord(buildRunRecord(runFacts, secrets));
+      writeRunRecord(runFacts, secrets);
+      // Exit now on failure, as before: a handle left open by the error must not
+      // keep the job running until it times out.
+      if (runFacts.threw) process.exit(1);
     });
 }
 

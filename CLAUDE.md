@@ -16,7 +16,7 @@ Full history and reasoning for each: `git log check-wishlist.js`.
 
 ## Known pitfalls
 
-- **A green daily run does not mean the scan worked.** Until #41 lands, a scan that finds no books still passes. In the 89 runs with logs on 2027-01-01, 30 found nothing: 22 returned HTTP 200 and 8 returned HTTP 503. Check the `Scanned N items` log line.
+- **A green daily run does not mean the scan worked.** Until #41 lands, a scan that finds no books still passes. In the 89 runs with logs on 2027-01-01, 30 found nothing: 22 returned HTTP 200 and 8 returned HTTP 503. Check the `outcome` in `run-history.jsonl`, or the `Scanned N items` log line for older runs.
 - **Amazon's empty page looks like a good one.** It returns HTTP 200 with the title "Amazon.com", the same as a working scan, and never triggered the bot-check warning. Only the item count tells them apart.
 - **Scans usually find part of the list.** Successful runs vary between 20, 30 and 40 items, so a missing book does not mean it left the wish list. See #43.
 - **Saved Amazon pages are not offline by default.** The fixtures load live Amazon scripts and images when opened in a browser. Disable JavaScript and block every request, as `test/scraping-fixtures.test.js` does.
@@ -24,7 +24,7 @@ Full history and reasoning for each: `git log check-wishlist.js`.
 
 ## Decisions
 
-- **State lives in files committed to `main`**, as `notified.json` does. The run history planned in #42 follows the same pattern. A separate branch and a "Run failures" issue were both considered and turned down.
+- **State lives in files committed to `main`**, as `notified.json` does. `run-history.jsonl` (#42) follows the same pattern. A separate branch and a "Run failures" issue were both considered and turned down.
 - **There is no changelog.** Git history and pull requests record what changed. Add to this file only when a decision or pitfall will still matter to later work, and remove entries that stop being true.
 - **Approved designs go in `docs/designs/issue-N/`**, linked from the issue.
 

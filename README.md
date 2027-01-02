@@ -57,7 +57,8 @@ JSON line to `run-history.jsonl` in the repo root, committed the same way as
 `exception`, or `workflow_error`), item/price/match counts, whether an email was
 sent, whether the scrape reloaded and retried, and — only for non-`ok` runs — the
 error details and a preview of the page body. SMTP and email-address secrets are
-redacted before the line is written.
+redacted before the line is written. When a run is not `ok`, its screenshot, page
+HTML and record are also kept for 90 days as the `wishlist-failure` artifact.
 
 Count outcomes by month:
 

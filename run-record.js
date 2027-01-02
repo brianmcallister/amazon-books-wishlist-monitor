@@ -21,10 +21,12 @@ function buildAttempt({ threw, httpStatus, finalUrl, pageTitle, itemCount }) {
 
 function redactSecrets(value, env) {
   if (typeof value === 'string') {
-    return SECRET_ENV_KEYS.reduce((acc, key) => {
-      const secret = env[key];
-      return secret ? acc.split(secret).join('[redacted]') : acc;
-    }, value);
+    // Longest first: a host redacted before an address that contains it would leave
+    // the rest of the address readable.
+    return SECRET_ENV_KEYS.map((key) => env[key])
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
+      .reduce((acc, secret) => acc.split(secret).join('[redacted]'), value);
   }
   if (Array.isArray(value)) {
     return value.map((item) => redactSecrets(item, env));

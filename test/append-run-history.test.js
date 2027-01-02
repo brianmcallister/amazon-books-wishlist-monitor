@@ -237,3 +237,47 @@ test('main exits 1 when push ultimately fails and notified.json had changes', ()
 
   assert.equal(result.status, 1);
 });
+
+function runScript(workPath) {
+  const env = { ...process.env, GITHUB_REF: 'refs/heads/main' };
+  delete env.DRY_RUN;
+  return require('node:child_process').spawnSync(
+    process.execPath,
+    [path.join(__dirname, '..', 'scripts', 'append-run-history.js')],
+    { cwd: workPath, env, encoding: 'utf8' }
+  );
+}
+
+test('an unreachable remote only warns when notified.json is unchanged', () => {
+  const { workPath, root } = setupRepo();
+  sh(workPath, 'git', ['remote', 'set-url', 'origin', path.join(root, 'gone.git')]);
+  fs.writeFileSync(path.join(workPath, 'run-record.json'), JSON.stringify({ outcome: 'ok' }));
+  const result = runScript(workPath);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^::warning::/m);
+});
+
+test('an unreachable remote fails the run when notified.json changed', () => {
+  const { workPath, root } = setupRepo();
+  sh(workPath, 'git', ['remote', 'set-url', 'origin', path.join(root, 'gone.git')]);
+  fs.writeFileSync(path.join(workPath, 'notified.json'), '{"B000000000":"2026-01-01T00:00:00.000Z"}\n');
+  assert.equal(runScript(workPath).status, 1);
+});
+
+test('records history from a shallow clone when main moved, with no history file yet', () => {
+  const { workPath, originPath, root } = setupRepo();
+  sh(workPath, 'git', ['rm', '-q', 'run-history.jsonl']);
+  sh(workPath, 'git', ['commit', '-m', 'no history yet']);
+  sh(workPath, 'git', ['push', 'origin', 'main']);
+  const shallow = path.join(root, 'shallow');
+  sh(root, 'git', ['clone', '--depth', '1', `file://${originPath}`, shallow]);
+  fs.writeFileSync(path.join(workPath, 'other.txt'), 'x');
+  sh(workPath, 'git', ['add', 'other.txt']);
+  sh(workPath, 'git', ['commit', '-m', 'main moved']);
+  sh(workPath, 'git', ['push', 'origin', 'main']);
+
+  fs.writeFileSync(path.join(shallow, 'run-record.json'), JSON.stringify({ outcome: 'no_items' }));
+  assert.equal(runScript(shallow).status, 0);
+  assert.equal(shBare(originPath, ['show', 'main:run-history.jsonl']), '{"outcome":"no_items"}\n');
+  assert.equal(shBare(originPath, ['show', 'main:other.txt']), 'x');
+});

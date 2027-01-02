@@ -172,3 +172,8 @@ test('buildRunRecord redacts secrets found anywhere in the assembled record', ()
   const record = buildRunRecord(baseFacts({ threw: true, error: err, attempts: [] }), { SMTP_HOST: 'smtp.example.com', SMTP_USER: 'bot@example.com' });
   assert.doesNotMatch(record.error.message, /smtp\.example\.com|bot@example\.com/);
 });
+
+test('redactSecrets hides a whole address when another secret is part of it', () => {
+  const env = { SMTP_HOST: 'mail.test', SMTP_USER: 'someone-at-mail.test' };
+  assert.equal(redactSecrets('login someone-at-mail.test via mail.test', env), 'login [redacted] via [redacted]');
+});
