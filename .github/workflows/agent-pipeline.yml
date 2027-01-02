@@ -38,6 +38,9 @@ concurrency:
 env:
   SUPERPOWERS_MARKETPLACE: https://github.com/obra/superpowers-marketplace.git
   SUPERPOWERS_PLUGIN: superpowers@superpowers-marketplace
+  # Stages read issues through scripts/read-issue.js, which keeps only the
+  # repository owner's text. See docs/AGENT_HARNESS.md.
+  UNFILTERED_READS: 'Bash(gh issue view *),Bash(gh api *comments*),Bash(gh pr view *comments*)'
 
 jobs:
   analyzer:
@@ -109,7 +112,7 @@ jobs:
             THIS RUN IS A: ${{ steps.resolve.outputs.is_resume == 'true' && 'RESUME (branch already exists)' || 'FRESH START (create it from main)' }}
             .agents/*.md FILES ALREADY ON THAT BRANCH: ${{ steps.resolve.outputs.agents_files_present }}
             A PRIOR CHECKPOINT COMMENT WAS FOUND: ${{ steps.resolve.outputs.last_checkpoint_found }}
-            NEW ISSUE COMMENTS SINCE THAT CHECKPOINT:
+            NEW COMMENTS FROM THE REPOSITORY OWNER SINCE THAT CHECKPOINT:
             ${{ steps.resolve.outputs.new_guidance }}
 
             Use BRANCH exactly as given -- it was already resolved
@@ -132,7 +135,7 @@ jobs:
             --model claude-haiku-4-5
             --permission-mode bypassPermissions
             --max-turns 40
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"classification":{"type":"string","enum":["pure-logic","scraping-touching"]},"fully_specified":{"type":"boolean"},"summary":{"type":"string"}},"required":["classification","fully_specified","summary"]}'
 
       - name: Save telemetry
@@ -243,7 +246,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 100
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"index":{"type":"integer"},"total":{"type":"integer"},"description":{"type":"string"}},"required":["index","total","description"]}},"summary":{"type":"string"}},"required":["tasks","summary"]}'
 
       - name: Save telemetry
@@ -331,7 +334,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 40
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"approved":{"type":"boolean"},"summary":{"type":"string"}},"required":["approved","summary"]}'
 
       - name: Save telemetry
@@ -453,7 +456,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 80
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
 
       - name: Save telemetry
@@ -528,7 +531,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 60
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"live_check_warranted":{"type":"boolean"},"summary":{"type":"string"}},"required":["live_check_warranted","summary"]}'
 
       - name: Save telemetry
@@ -609,7 +612,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 60
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["opened","updated","kept","discarded"]},"pr_number":{"type":"integer"},"summary":{"type":"string"}},"required":["outcome","summary"]}'
 
       - name: Save telemetry
@@ -825,7 +828,7 @@ jobs:
             --model claude-sonnet-5
             --permission-mode bypassPermissions
             --max-turns 60
-            --disallowedTools "ScheduleWakeup,mcp__*"
+            --disallowedTools "ScheduleWakeup,mcp__*,${{ env.UNFILTERED_READS }}"
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["opened","updated","kept","discarded"]},"pr_number":{"type":"integer"},"summary":{"type":"string"}},"required":["outcome","summary"]}'
 
       - name: Save telemetry
