@@ -107,7 +107,7 @@ const extractCurrentItems = (page) =>
     return results;
   });
 
-async function scrapeWishlist(url) {
+async function scrapeWishlist(url, facts = {}) {
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
@@ -119,11 +119,15 @@ async function scrapeWishlist(url) {
     await page.setViewport({ width: 1280, height: 900 });
 
     const response = await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-    console.log(`HTTP status: ${response.status()}`);
-    console.log(`Final URL: ${page.url()}`);
-    console.log(`Page title: ${await page.title()}`);
+    facts.httpStatus = response.status();
+    facts.finalUrl = page.url();
+    facts.pageTitle = await page.title();
+    console.log(`HTTP status: ${facts.httpStatus}`);
+    console.log(`Final URL: ${facts.finalUrl}`);
+    console.log(`Page title: ${facts.pageTitle}`);
 
-    const bodyText = await page.evaluate(() => document.body.innerText.slice(0, 300));
+    const bodyText = await page.evaluate(() => document.body.innerText.slice(0, 500));
+    facts.bodyText = bodyText;
     if (/robot|captcha|automated access|unusual traffic|api-services-support/i.test(bodyText)) {
       console.log('WARNING: page body looks like a bot-check/CAPTCHA page, not the wishlist.');
       console.log(`Body text preview: ${bodyText.replace(/\s+/g, ' ').trim()}`);
@@ -160,8 +164,10 @@ async function scrapeWishlist(url) {
     // fails outright for a subset of items (their own UI has a hidden "An error
     // occurred, please try again in a moment" alert for exactly this case). A reload
     // re-issues that call, so retry once for any item still missing a price.
+    facts.reloaded = false;
     const missingAfterFirstPass = Array.from(itemMap.values()).filter((i) => i.priceText === null).length;
     if (missingAfterFirstPass > 0) {
+      facts.reloaded = true;
       console.log(`${missingAfterFirstPass} item(s) still missing a price after first pass. Reloading and retrying once...`);
       await page.reload({ waitUntil: 'networkidle2', timeout: 30000 });
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -287,4 +293,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems };
+module.exports = { parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems, scrapeWishlist };
