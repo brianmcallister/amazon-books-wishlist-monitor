@@ -15,9 +15,11 @@ const {
   formatDryRunMessage,
 } = require('./notification-state');
 const { buildEmailHtml } = require('./email-html');
+const { buildAttempt, buildRunRecord } = require('./run-record');
 
 const DEFAULT_WISHLIST_URL =
   'https://www.amazon.com/hz/wishlist/ls/9NVXER5P409J?type=wishlist&filter=unpurchased&sort=price-asc&viewType=list';
+const DEFAULT_EMAIL_TO = 'brian@brianmcallister.com';
 
 const WISHLIST_URL = process.env.WISHLIST_URL || DEFAULT_WISHLIST_URL;
 const PRICE_THRESHOLD = Number(process.env.PRICE_THRESHOLD || 5);
@@ -224,7 +226,7 @@ async function sendEmail({ matches, totalScanned }) {
     tls: tlsOptions,
   });
 
-  const to = process.env.EMAIL_TO || 'brian@brianmcallister.com';
+  const to = process.env.EMAIL_TO || DEFAULT_EMAIL_TO;
   const from = process.env.EMAIL_FROM || process.env.SMTP_USER;
 
   const textLines = matches.map((m) => `- ${m.title} -- $${m.price.toFixed(2)}\n  ${m.url}`).join('\n\n');
@@ -241,9 +243,63 @@ async function sendEmail({ matches, totalScanned }) {
   });
 }
 
+const RUN_RECORD_PATH = 'run-record.json';
+
+function writeRunRecord(record) {
+  try {
+    fs.writeFileSync(RUN_RECORD_PATH, JSON.stringify(record));
+  } catch (err) {
+    console.log(`::warning::Failed to write ${RUN_RECORD_PATH}: ${err.message}`);
+  }
+}
+
 if (require.main === module) {
+  const runStart = new Date();
+  const runFacts = {
+    timestamp: runStart.toISOString(),
+    runId: process.env.GITHUB_RUN_ID || null,
+    runAttempt: process.env.GITHUB_RUN_ATTEMPT || null,
+    sha: process.env.GITHUB_SHA || null,
+    durationMs: null,
+    attempts: [],
+    threw: false,
+    error: null,
+    httpStatus: null,
+    itemCount: null,
+    pricedCount: null,
+    matchesCount: null,
+    freshCount: null,
+    emailed: false,
+    reloaded: null,
+    bodyText: null,
+  };
+  const scrapeFacts = { httpStatus: null, finalUrl: null, pageTitle: null, bodyText: null, reloaded: false };
+
+  function recordScrapeAttempt(threw, itemCount) {
+    runFacts.httpStatus = scrapeFacts.httpStatus;
+    runFacts.bodyText = scrapeFacts.bodyText;
+    runFacts.reloaded = scrapeFacts.reloaded;
+    runFacts.attempts.push(
+      buildAttempt({
+        threw,
+        httpStatus: scrapeFacts.httpStatus,
+        finalUrl: scrapeFacts.finalUrl,
+        pageTitle: scrapeFacts.pageTitle,
+        itemCount,
+      })
+    );
+  }
+
   (async () => {
-    const items = await scrapeWishlist(WISHLIST_URL);
+    let items;
+    try {
+      items = await scrapeWishlist(WISHLIST_URL, scrapeFacts);
+    } catch (err) {
+      recordScrapeAttempt(true, null);
+      throw err;
+    }
+    recordScrapeAttempt(false, items.length);
+    runFacts.itemCount = items.length;
     console.log(`Scanned ${items.length} items.`);
 
     items.forEach((i) => {
@@ -251,16 +307,19 @@ if (require.main === module) {
     });
 
     const priced = items.filter((i) => i.price !== null).sort((a, b) => a.price - b.price);
+    runFacts.pricedCount = priced.length;
     const skipped = items.length - priced.length;
     if (skipped > 0) {
       console.log(`${skipped} item(s) had no parseable price and were excluded.`);
     }
 
     const matches = priced.filter((i) => i.price < PRICE_THRESHOLD);
+    runFacts.matchesCount = matches.length;
 
     const notifiedState = loadNotifiedState(NOTIFIED_STATE_PATH);
     const now = new Date();
     const { freshMatches, suppressedMatches } = partitionMatches(matches, notifiedState, now);
+    runFacts.freshCount = freshMatches.length;
 
     console.log(
       formatSuppressionSummary({
@@ -283,14 +342,29 @@ if (require.main === module) {
 
     await sendEmail({ matches: freshMatches, totalScanned: items.length });
     console.log('Email sent.');
+    runFacts.emailed = true;
 
     const updatedState = buildUpdatedState(notifiedState, freshMatches, now);
     const prunedState = pruneState(updatedState, now);
     saveNotifiedState(NOTIFIED_STATE_PATH, prunedState);
-  })().catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  })()
+    .catch((err) => {
+      runFacts.threw = true;
+      runFacts.error = err;
+      console.error(err);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      runFacts.durationMs = Date.now() - runStart.getTime();
+      const secrets = {
+        SMTP_HOST: process.env.SMTP_HOST,
+        SMTP_USER: process.env.SMTP_USER,
+        SMTP_PASS: process.env.SMTP_PASS,
+        EMAIL_TO: process.env.EMAIL_TO || DEFAULT_EMAIL_TO,
+        EMAIL_FROM: process.env.EMAIL_FROM,
+      };
+      writeRunRecord(buildRunRecord(runFacts, secrets));
+    });
 }
 
 module.exports = { parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems, scrapeWishlist };
