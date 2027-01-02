@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAuthor, resolveImageUrl, mergeItems } = require('../check-wishlist');
+const puppeteer = require('puppeteer');
+const nodemailer = require('nodemailer');
+const { parsePrice, resolveUrl, parseAuthor, resolveImageUrl, mergeItems } = require('../check-wishlist');
 
 test('parseAuthor strips the leading "by " and trailing format parenthetical', () => {
   assert.equal(parseAuthor('by Michael Codella, Bruce Bennett (Kindle Edition)'), 'Michael Codella, Bruce Bennett');
@@ -79,4 +81,72 @@ test('mergeItems replaces a placeholder image with the real cover from a later p
   assert.equal(map.get('1').imageSrc, cover);
   mergeItems(map, [{ ...item, imageSrc: placeholder }]);
   assert.equal(map.get('1').imageSrc, cover);
+});
+
+test('requiring check-wishlist.js does not launch a browser or send email', () => {
+  const originalLaunch = puppeteer.launch;
+  const originalCreateTransport = nodemailer.createTransport;
+  puppeteer.launch = () => {
+    throw new Error('puppeteer.launch should not be called on require');
+  };
+  nodemailer.createTransport = () => {
+    throw new Error('nodemailer.createTransport should not be called on require');
+  };
+  try {
+    delete require.cache[require.resolve('../check-wishlist')];
+    assert.doesNotThrow(() => require('../check-wishlist'));
+  } finally {
+    puppeteer.launch = originalLaunch;
+    nodemailer.createTransport = originalCreateTransport;
+  }
+});
+
+test('parsePrice parses a plain dollar amount', () => {
+  assert.equal(parsePrice('$12.99'), 12.99);
+});
+
+test('parsePrice parses an amount with no dollar sign', () => {
+  assert.equal(parsePrice('12.99'), 12.99);
+});
+
+test('parsePrice strips thousands-separator commas', () => {
+  assert.equal(parsePrice('$1,234.56'), 1234.56);
+});
+
+test('parsePrice parses a whole-dollar amount with no decimal', () => {
+  assert.equal(parsePrice('$5'), 5);
+});
+
+test('parsePrice returns null for null input', () => {
+  assert.equal(parsePrice(null), null);
+});
+
+test('parsePrice returns null for an empty string', () => {
+  assert.equal(parsePrice(''), null);
+});
+
+test('parsePrice returns null when there is no parseable number', () => {
+  assert.equal(parsePrice('Currently unavailable'), null);
+});
+
+test('resolveUrl resolves a relative href against the Amazon origin', () => {
+  assert.equal(
+    resolveUrl('/dp/B0123456789/ref=something'),
+    'https://www.amazon.com/dp/B0123456789/ref=something'
+  );
+});
+
+test('resolveUrl leaves an absolute href unchanged', () => {
+  assert.equal(
+    resolveUrl('https://www.amazon.com/dp/B0123456789'),
+    'https://www.amazon.com/dp/B0123456789'
+  );
+});
+
+test('resolveUrl returns null for null input', () => {
+  assert.equal(resolveUrl(null), null);
+});
+
+test('resolveUrl returns null for an empty string', () => {
+  assert.equal(resolveUrl(''), null);
 });

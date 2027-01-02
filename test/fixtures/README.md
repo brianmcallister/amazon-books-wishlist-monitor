@@ -6,11 +6,11 @@ workflow run's artifact rather than hand-written. Tests parse these offline inst
 live Amazon, per `docs/AGENT_HARNESS.md`'s "don't hammer live Amazon" rule and the pipeline's
 Implementer stage having no live network access at all.
 
-- `wishlist-happy-path.html` — a clean run: every item's price parsed on the first pass.
-- `wishlist-partial-price-failures.html` — captured from a run before the scroll-merge and
-  reload-retry fixes landed (see `CLAUDE.md`'s load-bearing fixes list, items 2 and 3);
-  Amazon's client-side price API failed for a subset of items, leaving their `itemPrice_`
-  elements present but empty. Exists to catch a regression on that exact bug class.
+- `wishlist-happy-path.html` — a clean run: 40 items, every price parsed on the first pass.
+- `wishlist-partial-price-failures.html` — 50 items, from a run before the scroll-merge and
+  reload-retry fixes landed (see `CLAUDE.md`'s load-bearing fixes list, items 2 and 3). Despite
+  its name, every item in the saved page has a price. `test/scraping-fixtures.test.js`
+  recreates the failure by removing price elements in memory.
 
 ## Adding a new fixture
 
