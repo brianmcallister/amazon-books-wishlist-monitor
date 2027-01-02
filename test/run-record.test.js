@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyOutcome, buildAttempt, redactSecrets } = require('../run-record');
+const { classifyOutcome, buildAttempt, redactSecrets, buildRunRecord } = require('../run-record');
 
 test('classifyOutcome returns exception when threw is true, regardless of other facts', () => {
   assert.equal(classifyOutcome({ threw: true, httpStatus: 200, itemCount: 5 }), 'exception');
@@ -83,4 +83,92 @@ test('redactSecrets does not mutate the record it was given', () => {
   const record = { body_preview: 'contains secret-value here' };
   redactSecrets(record, { SMTP_HOST: 'secret-value' });
   assert.equal(record.body_preview, 'contains secret-value here');
+});
+
+function baseFacts(overrides) {
+  return Object.assign({
+    timestamp: '2026-01-01T13:00:00.000Z',
+    runId: '123', runAttempt: '1', sha: 'abc1234',
+    durationMs: 42000,
+    attempts: [],
+    threw: false, error: null,
+    httpStatus: null,
+    itemCount: null, pricedCount: null, matchesCount: null, freshCount: null,
+    emailed: false, reloaded: false,
+    bodyText: null,
+  }, overrides);
+}
+
+test('buildRunRecord: a successful run', () => {
+  const attempt = buildAttempt({ threw: false, httpStatus: 200, finalUrl: 'https://amazon.com/x', pageTitle: 'Amazon.com', itemCount: 12 });
+  const record = buildRunRecord(baseFacts({
+    attempts: [attempt], httpStatus: 200, itemCount: 12, pricedCount: 10, matchesCount: 3, freshCount: 3,
+    emailed: true, reloaded: false, bodyText: 'Your Amazon Wish List',
+  }), {});
+  assert.equal(record.outcome, 'ok');
+  assert.equal(record.items, 12);
+  assert.equal(record.priced, 10);
+  assert.equal(record.matches, 3);
+  assert.equal(record.fresh, 3);
+  assert.equal(record.emailed, true);
+  assert.equal(record.reloaded, false);
+  assert.equal(record.error, null);
+  assert.equal(record.body_preview, null);
+  assert.equal(record.attempts.length, 1);
+});
+
+test('buildRunRecord: a 503 response', () => {
+  const attempt = buildAttempt({ threw: false, httpStatus: 503, finalUrl: 'https://amazon.com/x', pageTitle: null, itemCount: null });
+  const record = buildRunRecord(baseFacts({
+    httpStatus: 503, itemCount: null, bodyText: 'Service Unavailable', attempts: [attempt],
+  }), {});
+  assert.equal(record.outcome, 'http_error');
+  assert.equal(record.error, null);
+  assert.equal(record.body_preview, 'Service Unavailable');
+});
+
+test('buildRunRecord: zero items found', () => {
+  const attempt = buildAttempt({ threw: false, httpStatus: 200, finalUrl: 'https://amazon.com/x', pageTitle: 'Amazon.com', itemCount: 0 });
+  const record = buildRunRecord(baseFacts({
+    httpStatus: 200, itemCount: 0, pricedCount: 0, matchesCount: 0, freshCount: 0,
+    bodyText: 'Your Amazon Wish List (empty)', attempts: [attempt],
+  }), {});
+  assert.equal(record.outcome, 'no_items');
+  assert.equal(record.items, 0);
+  assert.equal(record.error, null);
+  assert.equal(record.body_preview, 'Your Amazon Wish List (empty)');
+});
+
+test('buildRunRecord: an exception before the page loads', () => {
+  // scrapeWishlist() threw before any fact was collected -- one attempt entry still
+  // exists (a scrape was attempted), but every field on it is null.
+  const err = new Error('net::ERR_CONNECTION_TIMED_OUT');
+  const attempt = buildAttempt({ threw: true, httpStatus: null, finalUrl: null, pageTitle: null, itemCount: null });
+  const record = buildRunRecord(baseFacts({ threw: true, error: err, attempts: [attempt] }), {});
+  assert.equal(record.outcome, 'exception');
+  assert.deepEqual(record.error, { name: 'Error', code: null, message: 'net::ERR_CONNECTION_TIMED_OUT' });
+  assert.equal(record.body_preview, null);
+  assert.deepEqual(record.attempts, [{ outcome: 'exception', http_status: null, final_url: null, page_title: null, items: null }]);
+  assert.equal(record.items, null);
+});
+
+test('buildRunRecord: an exception while sending email overrides a successful scrape attempt', () => {
+  const attempt = buildAttempt({ threw: false, httpStatus: 200, finalUrl: 'https://amazon.com/x', pageTitle: 'Amazon.com', itemCount: 5 });
+  const err = new Error('SMTP connection refused');
+  err.code = 'ECONNREFUSED';
+  const record = buildRunRecord(baseFacts({
+    attempts: [attempt], httpStatus: 200, itemCount: 5, pricedCount: 5, matchesCount: 2, freshCount: 2,
+    emailed: false, reloaded: false, threw: true, error: err, bodyText: 'Your Amazon Wish List',
+  }), {});
+  assert.equal(record.outcome, 'exception');
+  assert.equal(record.attempts[0].outcome, 'ok');
+  assert.deepEqual(record.error, { name: 'Error', code: 'ECONNREFUSED', message: 'SMTP connection refused' });
+  assert.equal(record.emailed, false);
+  assert.equal(record.matches, 2);
+});
+
+test('buildRunRecord redacts secrets found anywhere in the assembled record', () => {
+  const err = new Error('auth failed for user bot@example.com on smtp.example.com');
+  const record = buildRunRecord(baseFacts({ threw: true, error: err, attempts: [] }), { SMTP_HOST: 'smtp.example.com', SMTP_USER: 'bot@example.com' });
+  assert.doesNotMatch(record.error.message, /smtp\.example\.com|bot@example\.com/);
 });

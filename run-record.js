@@ -39,4 +39,47 @@ function redactSecrets(value, env) {
   return value;
 }
 
-module.exports = { classifyOutcome, buildAttempt, redactSecrets };
+function buildErrorDetails(err) {
+  if (!err) return null;
+  return {
+    name: err.name ?? null,
+    code: err.code ?? null,
+    message: err.message ?? null,
+  };
+}
+
+function buildBodyPreview(bodyText) {
+  return typeof bodyText === 'string' ? bodyText.slice(0, 500) : null;
+}
+
+function buildRunRecord(facts, env) {
+  const {
+    timestamp, runId, runAttempt, sha, durationMs,
+    attempts, threw, error, httpStatus, itemCount,
+    pricedCount, matchesCount, freshCount, emailed, reloaded, bodyText,
+  } = facts;
+
+  const outcome = classifyOutcome({ threw, httpStatus, itemCount });
+
+  const record = {
+    timestamp,
+    run_id: runId ?? null,
+    run_attempt: runAttempt ?? null,
+    sha: sha ?? null,
+    duration_ms: durationMs ?? null,
+    outcome,
+    attempts: attempts ?? [],
+    items: itemCount ?? null,
+    priced: pricedCount ?? null,
+    matches: matchesCount ?? null,
+    fresh: freshCount ?? null,
+    emailed: emailed ?? null,
+    reloaded: reloaded ?? null,
+    error: outcome === 'ok' ? null : buildErrorDetails(error),
+    body_preview: outcome === 'ok' ? null : buildBodyPreview(bodyText),
+  };
+
+  return redactSecrets(record, env);
+}
+
+module.exports = { classifyOutcome, buildAttempt, redactSecrets, buildRunRecord };
