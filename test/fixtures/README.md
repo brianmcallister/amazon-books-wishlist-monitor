@@ -12,6 +12,21 @@ Implementer stage having no live network access at all.
   Amazon's client-side price API failed for a subset of items, leaving their `itemPrice_`
   elements present but empty. Exists to catch a regression on that exact bug class.
 
+## Orchestration-test fixtures (synthetic, not live captures)
+
+`wishlist-empty.html` and `wishlist-one-missing-price.html` are hand-written, not
+captured from a live run. They exist to test `scrapeWishlist()`'s own control
+flow (does a 200-with-zero-items get recorded correctly, does a genuinely missing
+price element trigger exactly one reload) rather than selector fidelity against
+real Amazon markup, which the two fixtures above already cover. A real captured
+page cannot reliably stand in here: `wishlist-partial-price-failures.html`, when
+run through the real scrape (not just `extractCurrentItems()`), does not actually
+trigger a reload — every item's price parses once its DOM snapshot is read
+statically, since the live virtualization failure it was captured from can't be
+replayed from a frozen page (see `docs/AGENT_HARNESS.md`'s "Snapshot/fixture
+testing" section). Keep these two synthetic and minimal; don't try to make them
+"more real" by hand-copying chunks of the live fixtures into them.
+
 ## Adding a new fixture
 
 Only add a fixture from a live Amazon check that already happened for another reason (a

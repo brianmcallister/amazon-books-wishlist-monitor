@@ -49,6 +49,23 @@ workflow, rather than waiting for the daily schedule. Check the run log —
 it prints the item count scanned and how many matched, even when no email
 is sent.
 
+## Run history
+
+Every run on `main` (skipped for dry runs and for any other branch) appends one
+JSON line to `run-history.jsonl` in the repo root, committed the same way as
+`notified.json`. Each line records the outcome (`ok`, `http_error`, `no_items`,
+`exception`, or `workflow_error`), item/price/match counts, whether an email was
+sent, whether the scrape reloaded and retried, and — only for non-`ok` runs — the
+error details and a preview of the page body. SMTP and email-address secrets are
+redacted before the line is written. When a run is not `ok`, its screenshot, page
+HTML and record are also kept for 90 days as the `wishlist-failure` artifact.
+
+Count outcomes by month:
+
+```bash
+jq -r '.timestamp[0:7] + " " + .outcome' run-history.jsonl | sort | uniq -c
+```
+
 ## Known risks
 
 - **Bot detection.** A real headless browser reads the public wish list
