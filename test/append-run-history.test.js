@@ -4,7 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { loadRunRecord, buildWorkflowErrorRecord, hasChanges, main } = require('../scripts/append-run-history');
+const { loadRunRecord, buildWorkflowErrorRecord, hasChanges, main, pushWithRebaseRetry } = require('../scripts/append-run-history');
 
 function sh(cwd, cmd, args) {
   return execFileSync(cmd, args, { cwd, encoding: 'utf8' });
@@ -151,4 +151,89 @@ test('main does nothing when DRY_RUN is true', () => {
   assert.equal(historyLines, '');
   const remoteLog = shBare(originPath, ['log', '--oneline', 'main']).trim().split('\n');
   assert.equal(remoteLog.length, 1);
+});
+
+test('pushWithRebaseRetry rebases and retries when main moved, then succeeds', () => {
+  const { workPath, originPath, root } = setupRepo();
+
+  // A second clone pushes a non-conflicting commit to origin/main first.
+  const otherClone = path.join(root, 'other');
+  sh(root, 'git', ['clone', originPath, otherClone]);
+  sh(otherClone, 'git', ['config', 'user.email', 'test@example.com']);
+  sh(otherClone, 'git', ['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(otherClone, 'run-history.jsonl'), '{"outcome":"ok"}\n');
+  sh(otherClone, 'git', ['add', 'run-history.jsonl']);
+  sh(otherClone, 'git', ['commit', '-m', 'concurrent run']);
+  sh(otherClone, 'git', ['push', 'origin', 'main']);
+
+  // The original clone commits its own change on top of its now-stale main.
+  fs.writeFileSync(path.join(workPath, 'notified.json'), '{"B111111111":"2026-01-01T00:00:00.000Z"}\n');
+  sh(workPath, 'git', ['add', 'notified.json']);
+  sh(workPath, 'git', ['commit', '-m', 'local change']);
+
+  const originalCwd = process.cwd();
+  process.chdir(workPath);
+  let pushed;
+  try {
+    pushed = pushWithRebaseRetry(3);
+  } finally {
+    process.chdir(originalCwd);
+  }
+
+  assert.equal(pushed, true);
+  const remoteLog = shBare(originPath, ['log', '--oneline', 'main']).trim().split('\n');
+  assert.equal(remoteLog.length, 3); // initial + concurrent run + local change, rebased on top
+});
+
+test('pushWithRebaseRetry gives up after maxAttempts on a genuine conflict and leaves no rebase in progress', () => {
+  const { workPath, originPath, root } = setupRepo();
+
+  const otherClone = path.join(root, 'other-conflict');
+  sh(root, 'git', ['clone', originPath, otherClone]);
+  sh(otherClone, 'git', ['config', 'user.email', 'test@example.com']);
+  sh(otherClone, 'git', ['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(otherClone, 'notified.json'), '{"conflict":"from-other"}\n');
+  sh(otherClone, 'git', ['add', 'notified.json']);
+  sh(otherClone, 'git', ['commit', '-m', 'conflicting change']);
+  sh(otherClone, 'git', ['push', 'origin', 'main']);
+
+  fs.writeFileSync(path.join(workPath, 'notified.json'), '{"conflict":"from-work"}\n');
+  sh(workPath, 'git', ['add', 'notified.json']);
+  sh(workPath, 'git', ['commit', '-m', 'conflicting local change']);
+
+  const originalCwd = process.cwd();
+  process.chdir(workPath);
+  let pushed;
+  try {
+    pushed = pushWithRebaseRetry(3);
+  } finally {
+    process.chdir(originalCwd);
+  }
+
+  assert.equal(pushed, false);
+  assert.equal(fs.existsSync(path.join(workPath, '.git', 'rebase-merge')), false);
+  assert.equal(fs.existsSync(path.join(workPath, '.git', 'rebase-apply')), false);
+});
+
+test('main exits 1 when push ultimately fails and notified.json had changes', () => {
+  const { workPath, originPath, root } = setupRepo();
+  const otherClone = path.join(root, 'other-fail');
+  sh(root, 'git', ['clone', originPath, otherClone]);
+  sh(otherClone, 'git', ['config', 'user.email', 'test@example.com']);
+  sh(otherClone, 'git', ['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(otherClone, 'notified.json'), '{"conflict":"from-other"}\n');
+  sh(otherClone, 'git', ['add', 'notified.json']);
+  sh(otherClone, 'git', ['commit', '-m', 'conflicting change']);
+  sh(otherClone, 'git', ['push', 'origin', 'main']);
+
+  fs.writeFileSync(path.join(workPath, 'notified.json'), '{"conflict":"from-work"}\n');
+  fs.writeFileSync(path.join(workPath, 'run-record.json'), JSON.stringify({ outcome: 'ok' }));
+
+  const result = require('node:child_process').spawnSync(
+    process.execPath,
+    [path.join(__dirname, '..', 'scripts', 'append-run-history.js')],
+    { cwd: workPath, env: { ...process.env, GITHUB_REF: 'refs/heads/main', DRY_RUN: undefined } }
+  );
+
+  assert.equal(result.status, 1);
 });

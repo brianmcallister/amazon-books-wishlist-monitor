@@ -50,6 +50,26 @@ function configureGitIdentity() {
   sh('git', ['config', 'user.email', 'github-actions[bot]@users.noreply.github.com']);
 }
 
+function pushWithRebaseRetry(maxAttempts) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      sh('git', ['push', 'origin', 'HEAD:main']);
+      return true;
+    } catch (err) {
+      if (attempt === maxAttempts) return false;
+      console.log(`Push attempt ${attempt} failed; fetching and rebasing before retrying.`);
+      sh('git', ['fetch', 'origin', 'main']);
+      try {
+        sh('git', ['rebase', 'origin/main']);
+      } catch (rebaseErr) {
+        sh('git', ['rebase', '--abort']);
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 function main() {
   const env = process.env;
   if (env.GITHUB_REF !== 'refs/heads/main' || env.DRY_RUN === 'true') {
@@ -66,10 +86,18 @@ function main() {
   configureGitIdentity();
   sh('git', ['add', ...pathsToCommit]);
   sh('git', ['commit', '-m', 'Record run history']);
-  sh('git', ['push', 'origin', 'HEAD:main']);
+
+  const pushed = pushWithRebaseRetry(MAX_PUSH_ATTEMPTS);
+  if (!pushed) {
+    if (notifiedChanged) {
+      console.error(`Failed to push run history after ${MAX_PUSH_ATTEMPTS} attempts.`);
+      process.exit(1);
+    }
+    console.log(`::warning::Failed to push run history after ${MAX_PUSH_ATTEMPTS} attempts.`);
+  }
 }
 
-module.exports = { loadRunRecord, buildWorkflowErrorRecord, hasChanges, main };
+module.exports = { loadRunRecord, buildWorkflowErrorRecord, hasChanges, main, pushWithRebaseRetry };
 
 if (require.main === module) {
   main();
