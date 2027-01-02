@@ -287,4 +287,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems };
+module.exports = { parsePrice, resolveUrl, parseAuthor, resolveImageUrl, mergeItems, extractCurrentItems };
